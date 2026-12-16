@@ -1,0 +1,52 @@
+{
+  "author": "kinako",
+  "build": {
+    "appId": "jp.kinako.mail",
+    "files": [
+      "src/**/*",
+      "package.json"
+    ],
+    "productName": "きなこメール",
+    "win": {
+      "signAndEditExecutable": false,
+      "target": [
+        "nsis",
+        "zip"
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "agentphub001-glitch",
+        "repo": "kinako-mail"
+      }
+    ]
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.11",
+    "imapflow": "^1.0.164",
+    "mailparser": "^3.7.1",
+    "nodemailer": "^6.9.14"
+  },
+  "description": "未来型Windowsメールアプリ試作（ダッシュボード・自動仕分け・返信案／IMAP・SMTP・Gmail対応）",
+  "devDependencies": {
+    "electron": "^33.2.0",
+    "electron-builder": "^24.13.3"
+  },
+  "license": "MIT",
+  "main": "src/main.js",
+  "name": "kinako-mail",
+  "scripts": {
+    "check": "node --check src/main.js && node --check src/preload.js && node --check src/renderer/app.js && node --check src/mail-service.js && node --check src/store.js && node --check src/cache.js && node --check src/gmail-oauth.js && node --check src/renderer/extract.js",
+    "dist:win": "electron-builder --win zip --x64",
+    "dist:win-portable": "electron-builder --win portable --x64",
+    "start": "electron .",
+    "release": "electron-builder --win nsis --x64 --publish always"
+  },
+  "version": "0.10.0"
+}
