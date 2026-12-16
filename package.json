@@ -15,6 +15,7 @@
       ]
     },
     "nsis": {
+      "artifactName": "kinako-mail-setup-${version}.${ext}",
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true
