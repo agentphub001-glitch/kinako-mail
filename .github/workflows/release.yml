@@ -21,6 +21,15 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: Verify update file name matches latest.yml
+        shell: pwsh
+        run: |
+          $line = Select-String -Path dist/latest.yml -Pattern '^\s*-\s*url:\s*(.+)$' | Select-Object -First 1
+          if (-not $line) { throw 'latest.yml has no file url' }
+          $name = $line.Matches[0].Groups[1].Value.Trim()
+          if (-not (Test-Path "dist/$name")) { throw "latest.yml points to $name but dist does not contain it" }
+          Write-Host "latest.yml file OK: $name"
+
       - name: Attach installer to release
         run: gh release upload ${{ github.ref_name }} dist/*.exe dist/latest.yml dist/*.blockmap --clobber
         env:
