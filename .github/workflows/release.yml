@@ -17,6 +17,11 @@ jobs:
       - run: npm ci
       - run: npm run check
       - name: Build and publish installer
-        run: npx electron-builder --win nsis --x64 --publish always
+        run: npx electron-builder --win nsis --x64 --publish never
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Attach installer to release
+        run: gh release upload ${{ github.ref_name }} dist/*.exe dist/latest.yml dist/*.blockmap --clobber
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
