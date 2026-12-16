@@ -842,7 +842,7 @@ document.addEventListener('DOMContentLoaded', () => {
   $('#update-btn').addEventListener('click', async () => {
     setStatus('アップデートを確認中…');
     try {
-      const r = unwrap(await window.mailApp.checkUpdate());
+      const r = await window.mailApp.checkUpdate();
       if (!r.ok) setStatus(`アップデート確認ができませんでした（現在 v${r.current}）。インストーラー版で有効です。`);
       else if (r.version && r.version !== r.current) setStatus(`新しいバージョン v${r.version} があります（現在 v${r.current}）。`);
       else setStatus(`最新版です（v${r.current}）。`);
