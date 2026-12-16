@@ -49,5 +49,5 @@
     "start": "electron .",
     "release": "electron-builder --win nsis --x64 --publish always"
   },
-  "version": "0.10.1"
+  "version": "0.10.2"
 }
