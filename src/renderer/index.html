@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; frame-src 'self' data: blob:; img-src 'self' data:">
+<title>きなこメール</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div id="app">
+  <aside id="sidebar">
+    <h1>きなこメール</h1>
+    <button id="nav-dashboard" class="nav active">ダッシュボード</button>
+    <button id="nav-inbox" class="nav">受信トレイ</button>
+    <div id="accounts"></div>
+    <button id="add-account-btn" class="primary">＋ アカウント追加</button>
+    <button id="contacts-btn">電話帳</button>
+    <button id="help-btn">設定のしかた</button>
+    <button id="update-btn">アップデートを確認</button>
+    <button id="clear-cache-btn">暗号化キャッシュを消す</button>
+    <div id="cache-status"></div>
+    <div id="storage-warning" class="warning hidden">暗号化保存が使えない環境のため、アカウントは保存されません（閉じると消えます）。</div>
+  </aside>
+
+  <section id="dashboard-pane">
+    <div id="dashboard-head">
+      <div>
+        <h2>ダッシュボード</h2>
+        <div id="dashboard-updated">全アカウントの状況をまとめます</div>
+      </div>
+      <button id="briefing-btn">朝のブリーフィング</button>
+      <button id="focus-btn">集中モード</button>
+      <button id="dashboard-refresh-btn">全て更新</button>
+      <button id="dashboard-compose-btn" class="primary">新規作成</button>
+    </div>
+    <div id="dashboard-brief">メールを「読むもの」から「片付くもの」へ。やることだけを先に出します。</div>
+    <div id="dashboard-summary"></div>
+    <h3 class="dashboard-title">今日やること</h3>
+    <div id="dashboard-unread"></div>
+    <h3 class="dashboard-title">アカウント別</h3>
+    <div id="dashboard-accounts"></div>
+    <h3 class="dashboard-title">返信待ち</h3>
+    <div id="dashboard-waiting"></div>
+    <div id="notices-section">
+      <h3 class="dashboard-title">通知・広告まとめ <button id="bulk-read-btn">通知をまとめて既読</button></h3>
+      <div id="dashboard-notices"></div>
+    </div>
+    <div id="dashboard-health"></div>
+  </section>
+
+  <section id="list-pane" class="hidden">
+    <div id="list-toolbar">
+      <strong>受信トレイ</strong>
+      <button id="refresh-btn">更新</button>
+      <button id="compose-btn" class="primary">新規作成</button>
+    </div>
+    <div id="search-box"><input id="search-input" type="search" placeholder="件名・差出人・本文で検索"><button id="search-server-btn" class="hidden">サーバーで過去メールも検索</button></div>
+    <div id="status"></div>
+    <ul id="message-list"></ul>
+    <button id="load-older-btn">もっと古いメールを見る（次の50件）</button>
+  </section>
+
+  <section id="read-pane" class="hidden">
+    <div id="read-empty">メールを選んでください</div>
+    <div id="read-content" class="hidden">
+      <h2 id="read-subject"></h2>
+      <div id="read-meta"></div>
+      <div id="read-actions">
+        <button id="reply-btn">返信</button>
+        <button id="unread-btn">未読にする</button>
+        <button id="delete-btn" class="danger">削除</button>
+        <button id="show-images-btn" class="hidden">画像を表示</button>
+      </div>
+      <div id="reply-drafts">
+        <span>返信案（選んで直すだけ）:</span>
+        <button data-draft="了解しました。ありがとうございます。">了解しました</button>
+        <button data-draft="確認して、改めてご連絡します。">確認して連絡します</button>
+        <button data-draft="ありがとうございます。日程を調整しましょう。ご都合のよい日時を教えてください。">日程を調整しましょう</button>
+      </div>
+      <div id="read-summary" class="hidden"></div>
+      <div id="sender-card" class="hidden"></div>
+      <div id="snooze-actions">
+        <span>あとで見る:</span>
+        <button data-snooze="tomorrow">明日の朝</button>
+        <button data-snooze="week">1週間後</button>
+        <button id="unsubscribe-btn" class="hidden">配信停止ページを開く</button>
+      </div>
+      <div id="attachments"></div>
+      <pre id="read-text" class="hidden"></pre>
+      <iframe id="read-html" class="hidden" sandbox="" referrerpolicy="no-referrer" title="メール本文"></iframe>
+    </div>
+  </section>
+</div>
+
+<!-- アカウント追加 -->
+<div id="add-modal" class="modal hidden">
+  <div class="modal-box">
+    <h2>アカウント追加</h2>
+    <div class="tabs">
+      <button data-tab="imap" class="tab active">さくら等 IMAP</button>
+      <button data-tab="gmail-oauth" class="tab">Gmail（推奨）</button>
+      <button data-tab="gmail-app" class="tab">Gmail アプリパスワード</button>
+    </div>
+
+    <form id="form-imap" class="tab-panel">
+      <p class="hint">さくらの例：サーバー名は「○○.sakura.ne.jp」（初期ドメイン）、ユーザー名はメールアドレスそのまま。受信993（SSL）、送信587。</p>
+      <label>表示名（任意）<input name="label" placeholder="例：仕事用"></label>
+      <label>メールアドレス<input name="email" type="email" required placeholder="name@example.com"></label>
+      <label>ユーザー名（空欄ならメールアドレス）<input name="username" placeholder="name@example.com"></label>
+      <label>パスワード<input name="password" type="password" required></label>
+      <div class="row">
+        <label class="grow">受信サーバー（IMAP）<input name="imapHost" required placeholder="○○.sakura.ne.jp"></label>
+        <label>ポート<input name="imapPort" type="number" value="993"></label>
+      </div>
+      <div class="row">
+        <label class="grow">送信サーバー（SMTP）<input name="smtpHost" required placeholder="○○.sakura.ne.jp"></label>
+        <label>ポート<input name="smtpPort" type="number" value="587"></label>
+      </div>
+      <label class="check"><input name="imapSecure" type="checkbox" checked> 受信はSSLを使う（993のときON）</label>
+      <button class="primary" type="submit">接続テストして追加</button>
+    </form>
+
+    <form id="form-gmail-oauth" class="tab-panel hidden">
+      <p class="hint">自分のGoogle Cloudで発行したクライアントID／シークレットを入れると、ブラウザが開いてGoogleログインで認可できます。手順は「設定のしかた」を見てください。</p>
+      <label>表示名（任意）<input name="label" placeholder="例：Gmail"></label>
+      <label>クライアントID<input name="clientId" required placeholder="xxxx.apps.googleusercontent.com"></label>
+      <label>クライアントシークレット<input name="clientSecret" type="password" required></label>
+      <button class="primary" type="submit">ブラウザで認可して追加</button>
+    </form>
+
+    <form id="form-gmail-app" class="tab-panel hidden">
+      <p class="hint">Googleアカウントで2段階認証をONにして「アプリパスワード」を発行し、16桁を入れてください。通常のGoogleパスワードではつながりません。</p>
+      <label>表示名（任意）<input name="label" placeholder="例：Gmail"></label>
+      <label>Gmailアドレス<input name="email" type="email" required placeholder="name@gmail.com"></label>
+      <label>アプリパスワード（16桁）<input name="appPassword" type="password" required></label>
+      <button class="primary" type="submit">接続テストして追加</button>
+    </form>
+
+    <div class="modal-error"></div>
+    <button class="close-modal">閉じる</button>
+  </div>
+</div>
+
+<!-- 電話帳 -->
+<div id="contacts-modal" class="modal hidden">
+  <div class="modal-box">
+    <h2>電話帳</h2>
+    <p class="hint">やり取りした相手は自動で入ります。宛先・CC・BCCの入力時に候補として出ます。保存先は暗号化キャッシュの中です。</p>
+    <div id="contacts-list-box"></div>
+    <form id="form-contact">
+      <div class="row">
+        <label class="grow">名前<input name="name" placeholder="山田さん"></label>
+        <label class="grow">メールアドレス<input name="email" required placeholder="name@example.com"></label>
+      </div>
+      <div class="row">
+        <button class="primary" type="submit">電話帳に追加</button>
+        <button type="button" class="close-modal">閉じる</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- 作成 -->
+<div id="compose-modal" class="modal hidden">
+  <div class="modal-box">
+    <h2 id="compose-title">新規作成</h2>
+    <form id="form-compose">
+      <label>宛先<input name="to" required placeholder="name@example.com（電話帳から候補が出ます）" list="contacts-list"></label>
+      <div class="row">
+        <label class="grow">CC<input name="cc" placeholder="任意（複数はカンマ区切り）" list="contacts-list"></label>
+        <label class="grow">BCC<input name="bcc" placeholder="任意（複数はカンマ区切り）" list="contacts-list"></label>
+      </div>
+      <datalist id="contacts-list"></datalist>
+      <label>件名<input name="subject"></label>
+      <label>本文<textarea name="text" rows="12"></textarea></label>
+      <div class="row">
+        <button type="button" id="attach-btn">添付ファイルを選ぶ</button>
+        <span id="attach-list"></span>
+      </div>
+      <label>送信タイミング
+        <select name="schedule">
+          <option value="now">今すぐ送信</option>
+          <option value="hour">1時間後に送信（アプリを開いたまま）</option>
+          <option value="tomorrow9">明日の朝9時に送信（アプリを開いたまま）</option>
+        </select>
+      </label>
+      <div class="modal-error"></div>
+      <div class="row">
+        <button class="primary" type="submit">送信</button>
+        <button type="button" class="close-modal">閉じる</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- ヘルプ -->
+<div id="help-modal" class="modal hidden">
+  <div class="modal-box help">
+    <h2>設定のしかた</h2>
+    <h3>さくらレンタルサーバーの場合</h3>
+    <ol>
+      <li>さくらのコントロールパネルにログインし、「メール」→対象アドレスを確認します。</li>
+      <li>サーバー名は初期ドメイン（例：○○.sakura.ne.jp）。受信・送信とも同じ名前です。</li>
+      <li>受信ポート993（SSL）、送信ポート587。ユーザー名はメールアドレス、パスワードはそのアドレスのパスワードです。</li>
+    </ol>
+    <h3>Gmail（クライアントID方式・推奨）</h3>
+    <ol>
+      <li>ブラウザで Google Cloud Console（console.cloud.google.com）を開き、プロジェクトを1つ作ります（無料）。</li>
+      <li>「APIとサービス」→「ライブラリ」で Gmail API を有効化します。</li>
+      <li>「OAuth同意画面」で外部（External）を選び、アプリ名と自分のメールを入れて保存。テストユーザーに自分のGmailを追加します。</li>
+      <li>「認証情報」→「認証情報を作成」→「OAuthクライアントID」→種類は「デスクトップアプリ」。表示されるクライアントIDとシークレットをコピーします。</li>
+      <li>このアプリの「Gmail（推奨）」タブに貼り付けて認可すると、ブラウザでGoogleログイン画面が開きます。許可すれば完了です。</li>
+    </ol>
+    <h3>Gmail（アプリパスワード方式）</h3>
+    <ol>
+      <li>Googleアカウントで2段階認証を有効にします。</li>
+      <li>myaccount.google.com/apppasswords でアプリパスワード（16桁）を発行します。</li>
+      <li>このアプリの「Gmail アプリパスワード」タブにアドレスと16桁を入れます。</li>
+    </ol>
+    <p class="hint">パスワードやトークンはWindowsの暗号化機能（DPAPI）で暗号化してこのPC内だけに保存します。外部に送信されません。</p>
+    <button class="close-modal">閉じる</button>
+  </div>
+</div>
+
+<script src="extract.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
