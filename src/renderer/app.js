@@ -839,12 +839,17 @@ document.addEventListener('DOMContentLoaded', () => {
     setStatus('暗号化キャッシュを消しました。');
   });
   $('#compose-btn').addEventListener('click', () => openCompose());
+  if (window.mailApp.onUpdateProgress) {
+    window.mailApp.onUpdateProgress((percent) => setStatus(`アップデートをダウンロード中… ${percent}%`));
+  }
   $('#update-btn').addEventListener('click', async () => {
     setStatus('アップデートを確認中…');
     try {
       const r = await window.mailApp.checkUpdate();
-      if (!r.ok) setStatus(`アップデート確認ができませんでした（現在 v${r.current}）。インストーラー版で有効です。`);
-      else if (r.version && r.version !== r.current) setStatus(`新しいバージョン v${r.version} があります（現在 v${r.current}）。`);
+      if (!r.ok && r.reason === 'unsupported') setStatus(`この版では自動アップデートは使えません（現在 v${r.current}）。インストーラー版で有効です。`);
+      else if (!r.ok) setStatus(`アップデート確認に失敗しました（現在 v${r.current}）。時間をおいて再度お試しください。`);
+      else if (r.busy) setStatus('アップデートの確認・ダウンロード中です。');
+      else if (r.available) setStatus(`新しいバージョン v${r.version} があります（現在 v${r.current}）。案内ダイアログから更新できます。`);
       else setStatus(`最新版です（v${r.current}）。`);
     } catch (e) { setStatus('アップデート確認エラー: ' + e.message); }
   });
