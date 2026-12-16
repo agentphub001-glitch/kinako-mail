@@ -17,6 +17,7 @@ contextBridge.exposeInMainWorld('mailApp', {
   cacheMeta: (accountId) => ipcRenderer.invoke('cache:meta', accountId),
   snoozeMail: (accountId, uid, untilIso) => ipcRenderer.invoke('cache:snooze', accountId, uid, untilIso),
   checkUpdate: () => ipcRenderer.invoke('app:checkUpdate'),
+  onUpdateProgress: (cb) => ipcRenderer.on('app:updateProgress', (_e, percent) => cb(percent)),
   listContacts: () => ipcRenderer.invoke('contacts:list'),
   addContact: (name, email) => ipcRenderer.invoke('contacts:add', name, email),
   removeContact: (email) => ipcRenderer.invoke('contacts:remove', email),

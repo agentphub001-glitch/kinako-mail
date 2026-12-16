@@ -11,40 +11,75 @@ const { authorize } = require('./gmail-oauth');
 let mainWindow = null;
 
 // GitHub Releases による自動アップデート（インストーラー版のみ有効）
+let updateState = 'idle'; // idle | checking | downloading | downloaded
+function updateLog(msg) {
+  try {
+    const line = `${new Date().toISOString()} ${msg}\n`;
+    fs.appendFileSync(path.join(app.getPath('userData'), 'update.log'), line);
+  } catch (_) {}
+}
 function setupAutoUpdate() {
-  if (!app.isPackaged) return;
-  let autoUpdater;
-  try { ({ autoUpdater } = require('electron-updater')); } catch (_) { return; }
+  let autoUpdater = null;
+  if (app.isPackaged) {
+    try { ({ autoUpdater } = require('electron-updater')); } catch (e) { updateLog('updater load failed: ' + e.message); }
+  }
+  ipcMain.handle('app:checkUpdate', async () => {
+    if (!autoUpdater) return { ok: false, reason: 'unsupported', current: app.getVersion() };
+    if (updateState === 'checking' || updateState === 'downloading') {
+      return { ok: true, busy: true, current: app.getVersion() };
+    }
+    updateState = 'checking';
+    try {
+      const r = await autoUpdater.checkForUpdates();
+      const version = r && r.updateInfo ? r.updateInfo.version : null;
+      const available = !!(r && r.isUpdateAvailable);
+      updateLog(`manual check: current=${app.getVersion()} latest=${version} available=${available}`);
+      return { ok: true, version, available, current: app.getVersion() };
+    } catch (e) {
+      updateLog('manual check failed: ' + e.message);
+      return { ok: false, reason: 'error', error: e.message, current: app.getVersion() };
+    } finally {
+      if (updateState === 'checking') updateState = 'idle';
+    }
+  });
+  if (!autoUpdater) return;
   autoUpdater.autoDownload = false;
   autoUpdater.on('update-available', async (info) => {
-    const result = await dialog.showMessageBox(mainWindow, {
+    updateLog('update available: v' + info.version);
+    if (updateState === 'downloading' || updateState === 'downloaded') return;
+    const opts = {
       type: 'info', buttons: ['ダウンロードして更新', 'あとで'], defaultId: 0, cancelId: 1,
       message: `新しいバージョン v${info.version} があります。`,
       detail: 'アカウントや電話帳などのデータはそのまま引き継がれます。',
-    });
-    if (result.response === 0) autoUpdater.downloadUpdate().catch(() => {});
-  });
-  autoUpdater.on('update-downloaded', async () => {
-    const result = await dialog.showMessageBox(mainWindow, {
-      type: 'info', buttons: ['今すぐ再起動して更新', 'あとで'], defaultId: 0, cancelId: 1,
-      message: 'アップデートの準備ができました。',
-    });
-    if (result.response === 0) autoUpdater.quitAndInstall();
-  });
-  autoUpdater.on('error', () => {});
-  autoUpdater.checkForUpdates().catch(() => {});
-  // 手動確認用
-  ipcMain.handle('app:checkUpdate', async () => {
-    try {
-      const r = await autoUpdater.checkForUpdates();
-      return { ok: true, version: r && r.updateInfo ? r.updateInfo.version : null, current: app.getVersion() };
-    } catch (e) {
-      return { ok: false, error: e.message, current: app.getVersion() };
+    };
+    const result = mainWindow && !mainWindow.isDestroyed()
+      ? await dialog.showMessageBox(mainWindow, opts)
+      : await dialog.showMessageBox(opts);
+    if (result.response === 0) {
+      updateState = 'downloading';
+      autoUpdater.downloadUpdate().catch((e) => { updateState = 'idle'; updateLog('download failed: ' + e.message); });
     }
   });
+  autoUpdater.on('download-progress', (p) => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('app:updateProgress', Math.round(p.percent || 0));
+    }
+  });
+  autoUpdater.on('update-downloaded', async () => {
+    updateState = 'downloaded';
+    updateLog('update downloaded');
+    const opts = {
+      type: 'info', buttons: ['今すぐ再起動して更新', 'あとで'], defaultId: 0, cancelId: 1,
+      message: 'アップデートの準備ができました。',
+    };
+    const result = mainWindow && !mainWindow.isDestroyed()
+      ? await dialog.showMessageBox(mainWindow, opts)
+      : await dialog.showMessageBox(opts);
+    if (result.response === 0) autoUpdater.quitAndInstall();
+  });
+  autoUpdater.on('error', (e) => { updateLog('updater error: ' + (e && e.message)); });
+  autoUpdater.checkForUpdates().catch((e) => updateLog('startup check failed: ' + e.message));
 }
-// 添付ファイル: レンダラーにはIDだけ渡し、実パスはメインプロセスで保持する
-const attachmentRegistry = new Map();
 
 function createWindow() {
   const win = new BrowserWindow({
