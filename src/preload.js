@@ -10,7 +10,11 @@ contextBridge.exposeInMainWorld('mailApp', {
   listMail: (accountId, offset) => ipcRenderer.invoke('mail:list', accountId, offset || 0),
   searchServerMail: (accountId, query) => ipcRenderer.invoke('mail:searchServer', accountId, query),
   listCachedMail: (accountId) => ipcRenderer.invoke('mail:listCached', accountId),
-  getMail: (accountId, uid) => ipcRenderer.invoke('mail:get', accountId, uid),
+  getMail: (accountId, uid, folder) => ipcRenderer.invoke('mail:get', accountId, uid, folder || 'inbox'),
+  listFolderMail: (accountId, folder, offset) => ipcRenderer.invoke('mail:listFolder', accountId, folder, offset || 0),
+  listDrafts: (accountId) => ipcRenderer.invoke('drafts:list', accountId),
+  saveDraft: (draft) => ipcRenderer.invoke('drafts:save', draft),
+  removeDraft: (id) => ipcRenderer.invoke('drafts:remove', id),
   getCachedMail: (accountId, uid) => ipcRenderer.invoke('mail:getCached', accountId, uid),
   cacheStats: () => ipcRenderer.invoke('cache:stats'),
   clearCache: () => ipcRenderer.invoke('cache:clear'),
@@ -23,9 +27,9 @@ contextBridge.exposeInMainWorld('mailApp', {
   removeContact: (email) => ipcRenderer.invoke('contacts:remove', email),
   searchCache: (accountId, query) => ipcRenderer.invoke('cache:search', accountId, query),
   markRead: (accountId, uid, seen) => ipcRenderer.invoke('mail:markRead', accountId, uid, seen),
-  deleteMail: (accountId, uid) => ipcRenderer.invoke('mail:delete', accountId, uid),
+  deleteMail: (accountId, uid, folder) => ipcRenderer.invoke('mail:delete', accountId, uid, folder || 'inbox'),
   sendMail: (accountId, payload) => ipcRenderer.invoke('mail:send', accountId, payload),
   pickFiles: () => ipcRenderer.invoke('dialog:pickFiles'),
-  saveAttachment: (accountId, uid, index, filename) =>
-    ipcRenderer.invoke('mail:saveAttachment', accountId, uid, index, filename),
+  saveAttachment: (accountId, uid, index, filename, folder) =>
+    ipcRenderer.invoke('mail:saveAttachment', accountId, uid, index, filename, folder || 'inbox'),
 });

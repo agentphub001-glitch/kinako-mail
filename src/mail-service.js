@@ -91,9 +91,27 @@ async function testConnection(account) {
   await transporter.verify();
 }
 
-async function listInbox(accountId, limit = 50, offset = 0) {
+const FOLDER_DEFS = {
+  inbox: { specialUse: null, names: ['INBOX'] },
+  sent: { specialUse: '\\Sent', names: ['Sent', 'INBOX.Sent', 'Sent Items', 'INBOX.Sent Items', '送信済み', 'INBOX.送信済み', '[Gmail]/送信済みメール', '[Gmail]/Sent Mail'] },
+  drafts: { specialUse: '\\Drafts', names: ['Drafts', 'INBOX.Drafts', '下書き', 'INBOX.下書き', '[Gmail]/下書き', '[Gmail]/Drafts'] },
+};
+async function resolveMailbox(client, folder) {
+  if (!folder || folder === 'inbox') return 'INBOX';
+  const def = FOLDER_DEFS[folder];
+  if (!def) throw new Error('不明なフォルダです。');
+  const mailboxes = await client.list();
+  const bySpecialUse = def.specialUse && mailboxes.find((m) => m.specialUse === def.specialUse);
+  if (bySpecialUse) return bySpecialUse.path;
+  const byName = mailboxes.find((m) => def.names.includes(m.path));
+  return byName ? byName.path : null;
+}
+
+async function listFolder(accountId, folder = 'inbox', limit = 50, offset = 0) {
   return withImap(accountId, async (client) => {
-    const lock = await client.getMailboxLock('INBOX');
+    const mailboxPath = await resolveMailbox(client, folder);
+    if (!mailboxPath) return [];
+    const lock = await client.getMailboxLock(mailboxPath);
     try {
       const total = client.mailbox.exists;
       if (!total) return [];
@@ -104,10 +122,12 @@ async function listInbox(accountId, limit = 50, offset = 0) {
       for await (const msg of client.fetch(`${from}:${end}`, { uid: true, envelope: true, flags: true })) {
         const env = msg.envelope || {};
         const fromAddr = (env.from && env.from[0]) || {};
+        const toAddr = (env.to && env.to[0]) || {};
         messages.push({
           uid: msg.uid,
           subject: env.subject || '(件名なし)',
           from: fromAddr.name ? `${fromAddr.name} <${fromAddr.address}>` : (fromAddr.address || ''),
+          to: toAddr.name ? `${toAddr.name} <${toAddr.address}>` : (toAddr.address || ''),
           date: env.date && !isNaN(new Date(env.date).getTime()) ? new Date(env.date).toISOString() : null,
           seen: msg.flags ? msg.flags.has('\\Seen') : false,
         });
@@ -155,9 +175,11 @@ async function fetchParsed(client, uid) {
   return simpleParser(msg.source);
 }
 
-async function getMessage(accountId, uid) {
+async function getMessage(accountId, uid, folder = 'inbox') {
   return withImap(accountId, async (client) => {
-    const lock = await client.getMailboxLock('INBOX');
+    const mailboxPath = await resolveMailbox(client, folder);
+    if (!mailboxPath) throw new Error('フォルダが見つかりません。');
+    const lock = await client.getMailboxLock(mailboxPath);
     try {
       const parsed = await fetchParsed(client, uid);
       await client.messageFlagsAdd(String(uid), ['\\Seen'], { uid: true }).catch(() => {});
@@ -183,9 +205,11 @@ async function getMessage(accountId, uid) {
   });
 }
 
-async function getAttachment(accountId, uid, index) {
+async function getAttachment(accountId, uid, index, folder = 'inbox') {
   return withImap(accountId, async (client) => {
-    const lock = await client.getMailboxLock('INBOX');
+    const mailboxPath = await resolveMailbox(client, folder);
+    if (!mailboxPath) throw new Error('フォルダが見つかりません。');
+    const lock = await client.getMailboxLock(mailboxPath);
     try {
       const parsed = await fetchParsed(client, uid);
       const att = (parsed.attachments || [])[index];
@@ -213,7 +237,7 @@ async function markRead(accountId, uid, seen = true) {
   });
 }
 
-async function deleteMessage(accountId, uid) {
+async function deleteMessage(accountId, uid, folder = 'inbox') {
   return withImap(accountId, async (client) => {
     // ゴミ箱フォルダ（specialUse \Trash）があれば移動、なければ削除フラグ＋expunge
     // フォルダ一覧が取れないときは完全削除に落とさず中止する
@@ -221,9 +245,11 @@ async function deleteMessage(accountId, uid) {
     const trash = mailboxes.find((m) => m.specialUse === '\\Trash');
     const trashPath = trash ? trash.path : null;
     if (!trashPath) throw new Error('ゴミ箱フォルダが見つからないため、削除を中止しました。');
-    const lock = await client.getMailboxLock('INBOX');
+    const mailboxPath = await resolveMailbox(client, folder);
+    if (!mailboxPath) throw new Error('フォルダが見つかりません。');
+    const lock = await client.getMailboxLock(mailboxPath);
     try {
-      if (trashPath && trashPath !== 'INBOX') {
+      if (trashPath && trashPath !== mailboxPath) {
         await client.messageMove(String(uid), trashPath, { uid: true });
       } else {
         await client.messageDelete(String(uid), { uid: true });
@@ -290,4 +316,5 @@ async function sendMail(accountId, { to, cc, bcc, subject, text, attachments, in
   }
 }
 
-module.exports = { testConnection, listInbox, searchInbox, getMessage, getAttachment, markRead, deleteMessage, sendMail };
+const listInbox = (accountId, limit, offset) => listFolder(accountId, 'inbox', limit, offset);
+module.exports = { testConnection, listInbox, listFolder, searchInbox, getMessage, getAttachment, markRead, deleteMessage, sendMail };

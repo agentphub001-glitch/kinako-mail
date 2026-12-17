@@ -215,9 +215,21 @@ function registerIpc() {
     return headers;
   }));
   ipcMain.handle('mail:listCached', wrap(async (accountId) => cache.getHeaders(accountId, 50)));
-  ipcMain.handle('mail:get', wrap(async (accountId, uid) => {
-    const msg = await mail.getMessage(accountId, validateUid(uid));
-    cache.putBody(accountId, msg);
+  ipcMain.handle('mail:listFolder', wrap(async (accountId, folder, offset) => {
+    const safeFolder = ['inbox', 'sent', 'drafts'].includes(folder) ? folder : 'inbox';
+    return mail.listFolder(accountId, safeFolder, 50,
+      Math.max(0, Math.min(100000, Number(offset) || 0)));
+  }));
+  ipcMain.handle('drafts:list', wrap(async (accountId) => cache.listDrafts(accountId)));
+  ipcMain.handle('drafts:save', wrap(async (draft) => cache.saveDraft(draft || {})));
+  ipcMain.handle('drafts:remove', wrap(async (id) => {
+    if (!confirmInMain('この下書きを削除しますか？')) return { removed: false, cancelled: true };
+    return cache.removeDraft(String(id || ''));
+  }));
+  ipcMain.handle('mail:get', wrap(async (accountId, uid, folder) => {
+    const safeFolder = ['inbox', 'sent', 'drafts'].includes(folder) ? folder : 'inbox';
+    const msg = await mail.getMessage(accountId, validateUid(uid), safeFolder);
+    if (safeFolder === 'inbox') cache.putBody(accountId, msg);
     cache.recordSenderOpen(accountId, msg.from);
     const senderAddr = cache.parseAddress(msg.from);
     if (senderAddr.email) cache.addContact(senderAddr.name, senderAddr.email);
@@ -246,10 +258,11 @@ function registerIpc() {
     cache.markSeen(accountId, validateUid(uid), seen === true);
     return result;
   }));
-  ipcMain.handle('mail:delete', wrap(async (accountId, uid) => {
+  ipcMain.handle('mail:delete', wrap(async (accountId, uid, folder) => {
     if (!confirmInMain('このメールをゴミ箱へ移動しますか？')) return { deleted: false, cancelled: true };
-    const result = await mail.deleteMessage(accountId, validateUid(uid));
-    cache.removeMessage(accountId, validateUid(uid));
+    const safeFolder = ['inbox', 'sent', 'drafts'].includes(folder) ? folder : 'inbox';
+    const result = await mail.deleteMessage(accountId, validateUid(uid), safeFolder);
+    if (safeFolder === 'inbox') cache.removeMessage(accountId, validateUid(uid));
     return result;
   }));
   ipcMain.handle('mail:send', wrap(async (accountId, payload) => {
@@ -273,6 +286,7 @@ function registerIpc() {
     });
     (payload.attachmentIds || []).forEach((id) => attachmentRegistry.delete(id));
     cache.recordSent(accountId, payload.to, payload.subject);
+    if (payload.draftId) cache.removeDraft(String(payload.draftId));
     return result;
   }));
 
@@ -286,14 +300,14 @@ function registerIpc() {
     });
   }));
 
-  ipcMain.handle('mail:saveAttachment', wrap(async (accountId, uid, index, filename) => {
+  ipcMain.handle('mail:saveAttachment', wrap(async (accountId, uid, index, filename, folder) => {
     validateUid(uid);
     if (!Number.isSafeInteger(index) || index < 0) throw new Error('不正な添付番号です。');
     const safeName = path.win32.basename(String(filename || 'attachment'))
       .replace(/[<>:"/\\|?*\x00-\x1f]/g, '_') || 'attachment';
     const result = await dialog.showSaveDialog({ defaultPath: safeName });
     if (result.canceled || !result.filePath) return { saved: false };
-    const att = await mail.getAttachment(accountId, uid, index);
+    const att = await mail.getAttachment(accountId, uid, index, ['inbox','sent','drafts'].includes(folder) ? folder : 'inbox');
     fs.writeFileSync(result.filePath, att.content);
     return { saved: true, path: result.filePath };
   }));

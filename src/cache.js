@@ -37,7 +37,7 @@ function decryptData(encrypted, keyBuffer, iv, tag) {
 }
 
 function emptyData() {
-  return { version: 1, accounts: {}, contacts: [] };
+  return { version: 1, accounts: {}, contacts: [], drafts: [] };
 }
 
 function load() {
@@ -278,9 +278,43 @@ function removeContact(email) {
   return save();
 }
 
+
+function listDrafts(accountId) {
+  const data = load();
+  return JSON.parse(JSON.stringify((data.drafts || [])
+    .filter((d) => !accountId || d.accountId === accountId)
+    .sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)))));
+}
+function saveDraft(draft) {
+  const data = load();
+  if (!data.drafts) data.drafts = [];
+  const now = new Date().toISOString();
+  const clean = {
+    id: draft.id || require('crypto').randomUUID(),
+    accountId: String(draft.accountId || ''),
+    to: String(draft.to || '').slice(0, 2000),
+    cc: String(draft.cc || '').slice(0, 2000),
+    bcc: String(draft.bcc || '').slice(0, 2000),
+    subject: String(draft.subject || '').slice(0, 1000),
+    text: String(draft.text || '').slice(0, 500000),
+    updatedAt: now,
+  };
+  const idx = data.drafts.findIndex((d) => d.id === clean.id);
+  if (idx >= 0) data.drafts[idx] = clean; else data.drafts.unshift(clean);
+  data.drafts = data.drafts.slice(0, 200);
+  save();
+  return clean;
+}
+function removeDraft(id) {
+  const data = load();
+  if (!data.drafts) data.drafts = [];
+  data.drafts = data.drafts.filter((d) => d.id !== id);
+  save();
+  return { removed: true };
+}
+
 module.exports = {
   putHeaders, getHeaders, putBody, getBody, markSeen, removeMessage,
   removeAccount, clearAll, stats, encryptionAvailable,
   setSnooze, recordSent, recordSenderOpen, getMeta, search, addContact, listContacts, removeContact, parseAddress,
-  _encryptData: encryptData, _decryptData: decryptData,
-};
+  _encryptData: encryptData, _decryptData: decryptData, listDrafts, saveDraft, removeDraft };
