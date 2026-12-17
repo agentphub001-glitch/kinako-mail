@@ -12,6 +12,8 @@
     <h1>きなこメール</h1>
     <button id="nav-dashboard" class="nav active">ダッシュボード</button>
     <button id="nav-inbox" class="nav">受信トレイ</button>
+    <button id="nav-sent" class="nav">送信済み</button>
+    <button id="nav-drafts" class="nav">下書き</button>
     <div id="accounts"></div>
     <button id="add-account-btn" class="primary">＋ アカウント追加</button>
     <button id="contacts-btn">電話帳</button>
@@ -50,7 +52,7 @@
 
   <section id="list-pane" class="hidden">
     <div id="list-toolbar">
-      <strong>受信トレイ</strong>
+      <strong id="list-title">受信トレイ</strong>
       <button id="refresh-btn">更新</button>
       <button id="compose-btn" class="primary">新規作成</button>
     </div>
@@ -187,6 +189,7 @@
       <div class="modal-error"></div>
       <div class="row">
         <button class="primary" type="submit">送信</button>
+        <button type="button" id="save-draft-btn">下書きに保存</button>
         <button type="button" class="close-modal">閉じる</button>
       </div>
     </form>

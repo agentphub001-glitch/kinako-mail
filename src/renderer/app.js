@@ -5,6 +5,9 @@ const state = {
   currentAccountId: null,
   messages: [],
   currentUid: null,
+  currentFolder: 'inbox',
+  drafts: [],
+  composeDraftId: null,
   currentMessage: null,
   composeAttachments: [],
   replyContext: null,
@@ -38,7 +41,9 @@ function showView(view) {
   $('#list-pane').classList.toggle('hidden', view !== 'inbox');
   $('#read-pane').classList.toggle('hidden', view !== 'inbox');
   $('#nav-dashboard').classList.toggle('active', view === 'dashboard');
-  $('#nav-inbox').classList.toggle('active', view === 'inbox');
+  $('#nav-inbox').classList.toggle('active', view === 'inbox' && state.currentFolder === 'inbox');
+  $('#nav-sent').classList.toggle('active', view === 'inbox' && state.currentFolder === 'sent');
+  $('#nav-drafts').classList.toggle('active', view === 'inbox' && state.currentFolder === 'drafts');
 }
 
 function isToday(iso) {
@@ -156,6 +161,8 @@ function summaryCard(num, cap, alert) {
 }
 
 function openAccountInbox(accountId) {
+  state.currentFolder = 'inbox';
+  $('#list-title').textContent = '受信トレイ';
   state.currentAccountId = accountId;
   state.currentUid = null;
   renderAccounts();
@@ -444,11 +451,38 @@ function renderAccounts() {
   }
 }
 
+const FOLDER_LABELS = { inbox: '受信トレイ', sent: '送信済み', drafts: '下書き' };
+async function openFolder(folder) {
+  if (!state.currentAccountId) { setStatus('先にアカウントを追加してください。'); return; }
+  state.currentFolder = folder;
+  state.currentUid = null;
+  $('#list-title').textContent = FOLDER_LABELS[folder];
+  showView('inbox');
+  refreshList();
+}
+
 async function refreshList() {
   if (!state.currentAccountId) return;
+  if (state.currentFolder === 'drafts') {
+    try {
+      const local = unwrap(await window.mailApp.listDrafts(state.currentAccountId));
+      let server = [];
+      try { server = unwrap(await window.mailApp.listFolderMail(state.currentAccountId, 'drafts')); } catch (_) {}
+      state.drafts = local;
+      state.messages = local.map((d) => ({
+        uid: 'draft:' + d.id, draftId: d.id, subject: d.subject || '(件名なし)',
+        from: d.to ? `宛先: ${d.to}` : '(宛先なし)', to: d.to, date: d.updatedAt, seen: true, isDraft: true,
+      })).concat(server.map((m) => ({ ...m, isServerDraft: true })));
+      renderList();
+      setStatus(`下書き ${state.messages.length}件（このアプリ内 ${local.length}件／サーバー ${server.length}件）`);
+    } catch (e) { setStatus('エラー: ' + e.message); }
+    return;
+  }
   setStatus('読み込み中…');
   try {
-    state.messages = unwrap(await window.mailApp.listMail(state.currentAccountId));
+    state.messages = state.currentFolder === 'sent'
+      ? unwrap(await window.mailApp.listFolderMail(state.currentAccountId, 'sent'))
+      : unwrap(await window.mailApp.listMail(state.currentAccountId));
     state.dashboard.byAccount[state.currentAccountId] = { messages: state.messages, error: null };
     renderList();
     setStatus(`${state.messages.length}件を表示中（最新から）`);
@@ -479,7 +513,7 @@ function renderList() {
     if (m.uid === state.currentUid) li.classList.add('selected');
     const from = document.createElement('div');
     from.className = 'from';
-    from.textContent = (m.seen ? '' : '● ') + m.from;
+    from.textContent = (m.seen ? '' : '● ') + (state.currentFolder === 'sent' && m.to ? `宛先: ${m.to}` : m.from);
     if (!m.seen) from.classList.add('unread-dot');
     const subject = document.createElement('div');
     subject.className = 'subject';
@@ -487,7 +521,7 @@ function renderList() {
     const date = document.createElement('div');
     date.className = 'date';
     date.textContent = formatDate(m.date);
-    if (!m.seen) {
+    if (!m.seen && state.currentFolder === 'inbox') {
       const cls = classifyMessage(m);
       const chip = document.createElement('span');
       chip.className = 'chip ' + cls.key;
@@ -495,7 +529,25 @@ function renderList() {
       date.appendChild(chip);
     }
     li.append(from, subject, date);
-    li.addEventListener('click', () => openMessage(m.uid));
+    li.addEventListener('click', () => {
+      if (m.isDraft) {
+        const d = state.drafts.find((x) => x.id === m.draftId);
+        if (d) openCompose({ to: d.to, cc: d.cc, bcc: d.bcc, subject: d.subject, text: d.text, draftId: d.id });
+      } else {
+        openMessage(m.uid);
+      }
+    });
+    if (m.isDraft) {
+      const del = document.createElement('button');
+      del.className = 'danger draft-delete';
+      del.textContent = '下書きを削除';
+      del.addEventListener('click', async (ev) => {
+        ev.stopPropagation();
+        const r = unwrap(await window.mailApp.removeDraft(m.draftId));
+        if (r && r.removed) refreshList();
+      });
+      li.appendChild(del);
+    }
     ul.appendChild(li);
   }
 }
@@ -585,7 +637,7 @@ function displayMessage(msg, uid, fromCache) {
       if (/\.(exe|scr|bat|cmd|ps1|vbs|js|jar|msi|com|hta|lnk)$/i.test(att.filename)
         && !confirm(`「${att.filename}」は実行できる種類のファイルです。\n保存しても開かないでください。保存しますか？`)) return;
       try {
-        const r = unwrap(await window.mailApp.saveAttachment(state.currentAccountId, uid, att.index, att.filename));
+        const r = unwrap(await window.mailApp.saveAttachment(state.currentAccountId, uid, att.index, att.filename, state.currentFolder));
         if (r.saved) setStatus('保存しました: ' + r.path);
       } catch (e) { setStatus('エラー: ' + e.message); }
     });
@@ -608,7 +660,7 @@ async function openMessage(uid) {
   renderList();
   setStatus('本文を読み込み中…');
   try {
-    const msg = unwrap(await window.mailApp.getMail(state.currentAccountId, uid));
+    const msg = unwrap(await window.mailApp.getMail(state.currentAccountId, uid, state.currentFolder));
     displayMessage(msg, uid, false);
     refreshCacheStats();
     setStatus('');
@@ -680,9 +732,13 @@ function openCompose(prefill) {
   $('#attach-list').textContent = '';
   form.querySelector('.modal-error').textContent = '';
   state.replyContext = null;
+  state.composeDraftId = null;
   $('#compose-title').textContent = '新規作成';
   if (prefill) {
     form.to.value = prefill.to || '';
+    form.cc.value = prefill.cc || '';
+    form.bcc.value = prefill.bcc || '';
+    if (prefill.draftId) { state.composeDraftId = prefill.draftId; $('#compose-title').textContent = '下書き'; }
     form.subject.value = prefill.subject || '';
     form.text.value = prefill.text || '';
     state.replyContext = prefill.replyContext || null;
@@ -729,6 +785,25 @@ document.addEventListener('DOMContentLoaded', () => {
     if (state.currentAccountId) openAccountInbox(state.currentAccountId);
     else showView('inbox');
   });
+  $('#nav-sent').addEventListener('click', () => openFolder('sent'));
+  $('#nav-drafts').addEventListener('click', () => openFolder('drafts'));
+  $('#save-draft-btn').addEventListener('click', async () => {
+    const form = $('#form-compose');
+    try {
+      const saved = unwrap(await window.mailApp.saveDraft({
+        id: state.composeDraftId || undefined,
+        accountId: state.currentAccountId,
+        to: form.to.value.trim(), cc: form.cc.value.trim(), bcc: form.bcc.value.trim(),
+        subject: form.subject.value, text: form.text.value,
+      }));
+      state.composeDraftId = saved.id;
+      closeModals();
+      setStatus('下書きに保存しました（暗号化キャッシュ内）。');
+      if (state.currentFolder === 'drafts') refreshList();
+    } catch (e) {
+      form.querySelector('.modal-error').textContent = '下書き保存エラー: ' + e.message;
+    }
+  });
   $('#dashboard-refresh-btn').addEventListener('click', loadDashboard);
   $('#dashboard-compose-btn').addEventListener('click', () => openCompose());
   $('#refresh-btn').addEventListener('click', refreshList);
@@ -738,7 +813,9 @@ document.addEventListener('DOMContentLoaded', () => {
     btn.disabled = true;
     setStatus('古いメールを読み込み中…');
     try {
-      const older = unwrap(await window.mailApp.listMail(state.currentAccountId, state.messages.length));
+      const older = state.currentFolder === 'sent'
+        ? unwrap(await window.mailApp.listFolderMail(state.currentAccountId, 'sent', state.messages.length))
+        : unwrap(await window.mailApp.listMail(state.currentAccountId, state.messages.length));
       if (!older.length) {
         setStatus('これ以上古いメールはありません。');
         btn.classList.add('hidden');
@@ -913,7 +990,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (!state.currentUid) return;
     if (!confirm('このメールを削除（ゴミ箱へ移動）しますか？')) return;
     try {
-      const delResult = unwrap(await window.mailApp.deleteMail(state.currentAccountId, state.currentUid));
+      const delResult = unwrap(await window.mailApp.deleteMail(state.currentAccountId, state.currentUid, state.currentFolder));
       if (delResult && delResult.cancelled) { setStatus('削除を中止しました。'); return; }
       state.messages = state.messages.filter((m) => m.uid !== state.currentUid);
       state.dashboard.byAccount[state.currentAccountId] = { messages: state.messages, error: null };
@@ -956,7 +1033,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (schedule !== 'now') {
       const payload = {
         to: form.to.value.trim(), cc: form.cc.value.trim(), bcc: form.bcc.value.trim(), subject: form.subject.value, text: form.text.value,
-        attachmentIds: state.composeAttachments.map((f) => f.id),
+        attachmentIds: state.composeAttachments.map((f) => f.id), draftId: state.composeDraftId || undefined,
         inReplyTo: state.replyContext ? state.replyContext.inReplyTo : undefined,
         references: state.replyContext ? state.replyContext.references : undefined,
       };
@@ -985,7 +1062,7 @@ document.addEventListener('DOMContentLoaded', () => {
         bcc: form.bcc.value.trim(),
         subject: form.subject.value,
         text: form.text.value,
-        attachmentIds: state.composeAttachments.map((f) => f.id),
+        attachmentIds: state.composeAttachments.map((f) => f.id), draftId: state.composeDraftId || undefined,
         inReplyTo: state.replyContext ? state.replyContext.inReplyTo : undefined,
         references: state.replyContext ? state.replyContext.references : undefined,
       }));
